@@ -1,3 +1,4 @@
+import time
 import os
 import chromadb
 from dotenv import load_dotenv
@@ -14,15 +15,25 @@ EMBED_MODEL = "gemini-embedding-001"
 
 
 def embed_texts(texts, task_type="RETRIEVAL_DOCUMENT"):
-    """Converts a list of texts into a list of embedding vectors."""
+    """Converts a list of texts into embedding vectors, retrying on rate limits."""
     all_embeddings = []
-    for i in range(0, len(texts), 50):  # send 50 texts at a time
-        batch = texts[i:i + 50]
-        result = client.models.embed_content(
-            model=EMBED_MODEL,
-            contents=batch,
-            config=types.EmbedContentConfig(task_type=task_type),
-        )
+    for i in range(0, len(texts), 20):
+        batch = texts[i:i + 20]
+        for attempt in range(5):
+            try:
+                result = client.models.embed_content(
+                    model=EMBED_MODEL,
+                    contents=batch,
+                    config=types.EmbedContentConfig(task_type=task_type),
+                )
+                break
+            except Exception as e:
+                if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e):
+                    time.sleep(20)  # wait for the quota to reset, then retry
+                else:
+                    raise
+        else:
+            raise RuntimeError("Embedding failed after several retries.")
         all_embeddings.extend([e.values for e in result.embeddings])
     return all_embeddings
 
